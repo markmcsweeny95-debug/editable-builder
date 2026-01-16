@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Editable Builder</title>
+<style>
+* { box-sizing:border-box; }
+body { margin:0; font-family:system-ui,sans-serif; background:#f3f3f3; color:#111; }
+header { padding:1rem; text-align:center; }
+h1 { margin:0.5rem 0; }
+button { cursor:pointer; }
+
+.grid {
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:12px;
+  padding:1rem;
+}
+
+.card {
+  background:#cfcfcf;
+  border-radius:16px;
+  width:100%;
+  aspect-ratio:4/5;
+  cursor:pointer;
+  position:relative;
+  overflow:hidden;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  font-size:12px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.card:hover { transform:scale(1.05); box-shadow:0 10px 25px rgba(0,0,0,0.2); }
+
+/* Viewer */
+.viewer { position:fixed; inset:0; background:#f3f3f3; display:none; z-index:10; flex-direction:row; }
+.viewer.active { display:flex; }
+.viewer-left { flex:1.6; padding:1rem; display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; }
+.viewer-image { width:100%; max-width:480px; aspect-ratio:4/5; background:#444; border-radius:22px; position:relative; }
+.image-count { position:absolute; top:8px; right:12px; font-size:14px; color:#fff; background:rgba(0,0,0,0.3); padding:2px 6px; border-radius:8px; }
+
+.image-controls { display:flex; align-items:center; justify-content:center; gap:12px; position:absolute; bottom:10px; left:50%; transform:translateX(-50%); }
+.arrow { background:none; border:none; font-size:28px; cursor:pointer; color:#333; transition:color 0.2s; }
+.arrow:hover { color:#000; }
+.dots { display:flex; gap:8px; }
+.dot { width:10px; height:10px; border-radius:50%; background:#bbb; cursor:pointer; transition:all 0.2s ease; }
+.dot.active { background:#333; transform:scale(1.4); }
+
+.viewer-right { flex:0.4; padding:1rem; overflow:hidden; }
+.info { max-width:220px; }
+.back { background:none; border:none; font-size:14px; color:#555; cursor:pointer; margin-bottom:1rem; transition: color 0.2s; }
+.back:hover { color:#000; }
+.info h2 { margin:0 0 0.5rem 0; font-size:18px; }
+.info p { margin:0.3rem 0; color:#444; font-size:14px; }
+
+#generateBtn { margin:1rem auto; display:block; padding:0.5rem 1rem; font-size:14px; background:#333; color:#fff; border:none; border-radius:8px; }
+#generatedCode { width:90%; height:200px; margin:1rem auto; display:block; font-family:monospace; font-size:12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Editable Builder</h1>
+  <p>Drag images onto tiles and edit text. Click "Generate Website" to get HTML.</p>
+</header>
+
+<button id="generateBtn">Generate Website</button>
+<textarea id="generatedCode" placeholder="Generated HTML will appear here"></textarea>
+
+<main class="grid" id="grid">
+</main>
+
+<div class="viewer" id="viewer">
+  <div class="viewer-left">
+    <div class="viewer-image" id="viewerImage">
+      <div class="image-count" id="imageCount">1/3</div>
+    </div>
+    <div class="image-controls">
+      <button class="arrow" onclick="prevImage()">‹</button>
+      <div class="dots">
+        <div class="dot active" onclick="setImage(0)"></div>
+        <div class="dot" onclick="setImage(1)"></div>
+        <div class="dot" onclick="setImage(2)"></div>
+      </div>
+      <button class="arrow" onclick="nextImage()">›</button>
+    </div>
+  </div>
+  <div class="viewer-right">
+    <button class="back" onclick="closeViewer()">← Back</button>
+    <div class="info">
+      <h2 contenteditable="true" id="projName">Project Name</h2>
+      <p contenteditable="true" id="projDate"><strong>Date:</strong> Jan 2026</p>
+      <p contenteditable="true" id="projCategory"><strong>Category:</strong> Product Design</p>
+      <p contenteditable="true" id="projDesc"><strong>Description:</strong> Short explanation of the design.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const numTiles = 40; // 10 rows x 4 columns
+const grid = document.getElementById('grid');
+let tileData = [];
+
+// Initialize tiles
+for(let i=0;i<numTiles;i++){
+  tileData.push({images:["","",""], name:"Project Name", date:"Jan 2026", category:"Product Design", desc:"Short explanation."});
+  const card = document.createElement('div');
+  card.className="card";
+  card.textContent="Photo 1";
+  card.dataset.index=i;
+
+  // Drag & drop images onto card
+  card.ondragover = e => e.preventDefault();
+  card.ondrop = e => {
+    e.preventDefault();
+    const files = e.dataTransfer.files;
+    if(files.length>0){
+      const reader = new FileReader();
+      reader.onload = ev => {
+        tileData[i].images[0] = ev.target.result;
+        card.style.backgroundImage=`url('${ev.target.result}')`;
+        card.style.backgroundSize='cover';
+        card.style.backgroundPosition='center';
+      };
+      reader.readAsDataURL(files[0]);
+    }
+  }
+
+  card.onclick = () => openViewer(i);
+  grid.appendChild(card);
+}
+
+// Viewer logic
+let currentImages = [];
+let currentIndex = 0;
+const viewer = document.getElementById('viewer');
+const viewerImage = document.getElementById('viewerImage');
+const dots = document.querySelectorAll('.dot');
+const imageCount = document.getElementById('imageCount');
+const projName = document.getElementById('projName');
+const projDate = document.getElementById('projDate');
+const projCategory = document.getElementById('projCategory');
+const projDesc = document.getElementById('projDesc');
+let currentTile = 0;
+
+function openViewer(index){
+  currentTile=index;
+  currentImages = tileData[index].images.map(img=>img || "");
+  currentIndex=0;
+  viewer.classList.add('active');
+  updateViewer();
+  projName.textContent = tileData[index].name;
+  projDate.textContent = tileData[index].date;
+  projCategory.textContent = tileData[index].category;
+  projDesc.textContent = tileData[index].desc;
+}
+
+function closeViewer(){ viewer.classList.remove('active'); }
+
+function updateViewer(){
+  viewerImage.style.backgroundImage=currentImages[currentIndex] ? `url('${currentImages[currentIndex]}')` : '';
+  viewerImage.style.backgroundSize='cover';
+  viewerImage.style.backgroundPosition='center';
+  dots.forEach((d,i)=>d.classList.toggle('active', i===currentIndex));
+  imageCount.textContent=`${currentIndex+1}/${currentImages.length}`;
+}
+
+function setImage(idx){ currentIndex=idx; updateViewer(); }
+function prevImage(){ currentIndex=(currentIndex-1+currentImages.length)%currentImages.length; updateViewer(); }
+function nextImage(){ currentIndex=(currentIndex+1)%currentImages.length; updateViewer(); }
+
+// Generate website
+document.getElementById('generateBtn').onclick = () => {
+  // Update tileData with edited text
+  tileData[currentTile].name = projName.textContent;
+  tileData[currentTile].date = projDate.textContent;
+  tileData[currentTile].category = projCategory.textContent;
+  tileData[currentTile].desc = projDesc.textContent;
+
+  let html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Selected Works</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#f3f3f3;color:#111;}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:1rem;}
+.card{background:#cfcfcf;border-radius:16px;width:100%;aspect-ratio:4/5;cursor:pointer;overflow:hidden;}
+.card img{width:100%;height:100%;object-fit:cover;border-radius:16px;}
+</style>
+</head>
+<body>
+<main class="grid">`;
+  
+  tileData.forEach(tile=>{
+    html+=`<div class="card">`;
+    tile.images.forEach(img=>{
+      if(img) html+=`<img src="${img}">`;
+    });
+    html+=`</div>`;
+  });
+  
+  html+=`</main>
+</body>
+</html>`;
+  
+  document.getElementById('generatedCode').value=html;
+};
+</script>
+</body>
+</html>
